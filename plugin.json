@@ -1,0 +1,21 @@
+{
+  "name": "antigravity-context-guard",
+  "displayName": "Context Guard",
+  "version": "1.0.0",
+  "description": "Multi-session context window monitor for Google Antigravity: tracks live token occupancy, cache hit ratio, and compaction history across sessions, and reminds you when to run /compact or start a new conversation.",
+  "logo": "assets/logo.svg",
+  "homepage": "https://github.com/sjxlycz/antigravity-context-guard",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sjxlycz/antigravity-context-guard"
+  },
+  "author": {
+    "name": "sjxlycz",
+    "url": "https://github.com/sjxlycz"
+  },
+  "suggestedPrompts": [
+    "Check context usage across all my Antigravity sessions",
+    "Which conversations need /compact or a fresh chat right now?",
+    "Summarize this session into a handoff prompt for a new conversation"
+  ]
+}

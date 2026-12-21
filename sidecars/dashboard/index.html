@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Context Guard — Antigravity Session Monitor</title>
+<style>
+  :root {
+    --bg: #F6F8FB;
+    --surface: #FFFFFF;
+    --surface-2: #F1F5F9;
+    --fg: #0F172A;
+    --fg-2: #475569;
+    --fg-3: #94A3B8;
+    --line: rgba(15, 23, 42, 0.08);
+    --line-strong: rgba(15, 23, 42, 0.14);
+    --accent: #0EA5E9;
+    --ok: #10B981;
+    --ok-soft: rgba(16, 185, 129, 0.12);
+    --warn: #F59E0B;
+    --warn-soft: rgba(245, 158, 11, 0.14);
+    --err: #EF4444;
+    --err-soft: rgba(239, 68, 68, 0.13);
+    --watch-soft: rgba(14, 165, 233, 0.12);
+    --shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --mono: ui-monospace, "Cascadia Code", Consolas, "SF Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0B1120;
+      --surface: #111827;
+      --surface-2: #1E293B;
+      --fg: #F1F5F9;
+      --fg-2: #94A3B8;
+      --fg-3: #64748B;
+      --line: rgba(148, 163, 184, 0.12);
+      --line-strong: rgba(148, 163, 184, 0.22);
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0B1120;
+    --surface: #111827;
+    --surface-2: #1E293B;
+    --fg: #F1F5F9;
+    --fg-2: #94A3B8;
+    --fg-3: #64748B;
+    --line: rgba(148, 163, 184, 0.12);
+    --line-strong: rgba(148, 163, 184, 0.22);
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 12px;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    max-width: 780px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px 14px;
+    box-shadow: var(--shadow);
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .brand-sub {
+    font-size: 11px;
+    color: var(--fg-2);
+  }
+  .head-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  button {
+    font-family: inherit;
+    cursor: pointer;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--fg);
+    border-radius: 7px;
+    height: 28px;
+    padding: 0 9px;
+    font-size: 11.5px;
+    font-weight: 500;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+  button:hover { background: var(--surface-2); }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  button.btn-compact {
+    background: #D97706;
+    border-color: #D97706;
+    color: #fff;
+    font-weight: 600;
+  }
+  button.btn-compact:hover { background: #B45309; border-color: #B45309; }
+  button.btn-newchat {
+    background: #DC2626;
+    border-color: #DC2626;
+    color: #fff;
+    font-weight: 600;
+  }
+  button.btn-newchat:hover { background: #B91C1C; border-color: #B91C1C; }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .kpi {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 8px 6px;
+    text-align: center;
+  }
+  .kpi-val {
+    font-family: var(--mono);
+    font-size: 16px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-val.ok { color: #10B981; }
+  .kpi-val.warn { color: #F59E0B; }
+  .kpi-val.crit { color: #EF4444; }
+  .kpi-lbl {
+    font-size: 11px;
+    color: var(--fg-2);
+    margin-top: 2px;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    gap: 2px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+  }
+  .seg button {
+    height: 24px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--fg-2);
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+  .seg button.active {
+    background: var(--surface);
+    color: var(--fg);
+    border-color: var(--line);
+    font-weight: 600;
+  }
+  .search-input {
+    flex: 1;
+    min-width: 120px;
+    height: 28px;
+    border-radius: 7px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--fg);
+    padding: 0 9px;
+    font-size: 12px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+
+  .session-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .session-card {
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    border-radius: 10px;
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .session-card.level-compact { border-color: rgba(245, 158, 11, 0.55); }
+  .session-card.level-new_chat { border-color: rgba(239, 68, 68, 0.6); }
+
+  .s-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .s-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+  }
+  .s-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    background: var(--fg-3);
+  }
+  .s-dot.running { background: var(--accent); box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.25); }
+  .s-dot.blocked { background: var(--err); }
+  .s-title {
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .pill.ok { background: var(--ok-soft); color: #10B981; }
+  .pill.watch { background: var(--watch-soft); color: #0EA5E9; }
+  .pill.compact { background: var(--warn-soft); color: #D97706; }
+  .pill.new_chat { background: var(--err-soft); color: #EF4444; }
+
+  .bar-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .bar-wrap {
+    position: relative;
+    flex: 1;
+    height: 9px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--ok);
+    transition: width 0.25s ease;
+  }
+  .bar-fill.watch { background: var(--accent); }
+  .bar-fill.compact { background: var(--warn); }
+  .bar-fill.new_chat { background: var(--err); }
+  .bar-tick {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1.5px;
+    pointer-events: none;
+    opacity: 0.8;
+  }
+  .bar-tick.compact { background: #D97706; }
+  .bar-tick.new_chat { background: #DC2626; }
+  .sparkline {
+    width: 78px;
+    height: 22px;
+    flex-shrink: 0;
+    display: block;
+  }
+
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 7px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--fg-2);
+  }
+  .tag {
+    background: var(--surface-2);
+    border-radius: 5px;
+    padding: 1px 6px;
+    font-size: 10.5px;
+  }
+  .reason {
+    font-size: 11.5px;
+    color: var(--fg-2);
+    background: var(--surface-2);
+    border-radius: 7px;
+    padding: 6px 9px;
+  }
+  .session-card.level-compact .reason { background: var(--warn-soft); color: var(--fg); }
+  .session-card.level-new_chat .reason { background: var(--err-soft); color: var(--fg); }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .actions button { height: 26px; font-size: 11px; padding: 0 9px; }
+
+  details.policy-card summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 600;
+    font-size: 13px;
+    user-select: none;
+  }
+  details.policy-card summary::-webkit-details-marker { display: none; }
+  .policy-body {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .row-between {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .row-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .lbl { font-size: 12.5px; font-weight: 500; }
+  .sub { font-size: 11px; color: var(--fg-2); }
+  .switch {
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--line-strong);
+    position: relative;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.16s ease;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    background: #fff;
+    transition: transform 0.16s ease;
+  }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { transform: translateX(16px); }
+  .num-input {
+    width: 56px;
+    height: 24px;
+    border-radius: 6px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--fg);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    text-align: center;
+  }
+  .empty {
+    text-align: center;
+    color: var(--fg-2);
+    padding: 20px 10px;
+    font-size: 12px;
+  }
+  .toast {
+    position: fixed;
+    bottom: 14px;
+    right: 14px;
+    background: #0F172A;
+    color: #F8FAFC;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+    z-index: 99;
+  }
+  .toast.show { opacity: 1; }
+  @media (max-width: 480px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sparkline { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="header">
+      <div class="brand">
+        <svg width="28" height="28" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+          <rect x="8" y="8" width="112" height="112" rx="26" fill="#0F172A"/>
+          <path d="M 32 82 A 34 34 0 1 1 96 82" stroke="#334155" stroke-width="10" stroke-linecap="round"/>
+          <path d="M 32 82 A 34 34 0 1 1 92 52" stroke="#38BDF8" stroke-width="10" stroke-linecap="round"/>
+          <line x1="64" y1="74" x2="84" y2="54" stroke="#F8FAFC" stroke-width="5" stroke-linecap="round"/>
+          <circle cx="64" cy="74" r="7" fill="#38BDF8"/>
+        </svg>
+        <div>
+          <h1>Context Guard</h1>
+          <div class="brand-sub" id="subtitle">Multi-session context window monitor</div>
+        </div>
+      </div>
+      <div class="head-tools">
+        <button id="langBtn" onclick="toggleLang()">中文</button>
+        <button id="themeBtn" onclick="toggleTheme()">Theme</button>
+        <button onclick="refresh(true)" id="refreshBtn">Refresh</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-val" id="kpiTotal">0</div><div class="kpi-lbl" data-i18n="kpiTotal">Sessions</div></div>
+      <div class="kpi"><div class="kpi-val" id="kpiCompact">0</div><div class="kpi-lbl" data-i18n="kpiCompact">Compact</div></div>
+      <div class="kpi"><div class="kpi-val" id="kpiNewChat">0</div><div class="kpi-lbl" data-i18n="kpiNewChat">New Chat</div></div>
+      <div class="kpi"><div class="kpi-val" id="kpiPeak">0%</div><div class="kpi-lbl" data-i18n="kpiPeak">Peak Usage</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="toolbar">
+      <div class="seg" id="filterSeg">
+        <button class="active" data-f="all" onclick="setFilter('all')" data-i18n="filterAll">All</button>
+        <button data-f="alerts" onclick="setFilter('alerts')" data-i18n="filterAlerts">Needs Action</button>
+      </div>
+      <div class="seg" id="sortSeg">
+        <button class="active" data-s="recent" onclick="setSort('recent')" data-i18n="sortRecent">Recent</button>
+        <button data-s="usage" onclick="setSort('usage')" data-i18n="sortUsage">Usage</button>
+      </div>
+      <input class="search-input" id="searchInput" type="search" placeholder="Filter by title or model..." oninput="renderSessions()" />
+    </div>
+    <div class="session-list" id="sessionList">
+      <div class="empty" data-i18n="loading">Scanning local Antigravity sessions...</div>
+    </div>
+  </div>
+
+  <details class="card policy-card">
+    <summary>
+      <span data-i18n="policyTitle">Thresholds &amp; Reminder Policy</span>
+      <span style="color:var(--fg-2);font-size:11.5px" id="policySummary">256K · 65% / 85% · 2x</span>
+    </summary>
+    <div class="policy-body">
+      <div class="row-between">
+        <div><div class="lbl" data-i18n="tEnabled">Enable Context Monitor</div><div class="sub" data-i18n="tEnabledSub">Track local session transcripts and trigger reminders</div></div>
+        <div class="switch" id="swEnabled" onclick="toggleCfg('enabled')"></div>
+      </div>
+      <div class="row-between">
+        <div><div class="lbl" data-i18n="tChatNotice">In-Chat Zero-Token Reminder</div><div class="sub" data-i18n="tChatNoticeSub">Show one-time inline Markdown tip in chat (0 tokens sent to model)</div></div>
+        <div class="switch" id="swChatNotice" onclick="toggleCfg('chatNotice')"></div>
+      </div>
+      <div class="row-between">
+        <div><div class="lbl" data-i18n="tMaskTitles">Privacy Mode (Mask Session Titles)</div><div class="sub" data-i18n="tMaskTitlesSub">Hide user prompt snippets and show short session IDs instead</div></div>
+        <div class="switch" id="swMaskTitles" onclick="toggleCfg('maskTitles')"></div>
+      </div>
+      <div class="row-between">
+        <div><div class="lbl" data-i18n="tSubagents">Include Subagent Sessions</div><div class="sub" data-i18n="tSubagentsSub">Also display background subagent transcripts</div></div>
+        <div class="switch" id="swSubagents" onclick="toggleCfg('includeSubagents')"></div>
+      </div>
+
+      <div class="row-stack">
+        <div><div class="lbl" data-i18n="capLabel">Working Context Budget</div><div class="sub" data-i18n="capSub">Recommended cap for 1M models to prevent latency &amp; attention drift</div></div>
+        <div class="seg" id="capSeg">
+          <button data-v="128000" onclick="patchCfg({budgetCap:128000})">128K</button>
+          <button data-v="200000" onclick="patchCfg({budgetCap:200000})">200K</button>
+          <button data-v="256000" onclick="patchCfg({budgetCap:256000})">256K</button>
+          <button data-v="500000" onclick="patchCfg({budgetCap:500000})">500K</button>
+          <button data-v="0" onclick="patchCfg({budgetCap:0})" data-i18n="capNative">Native</button>
+        </div>
+      </div>
+
+      <div class="row-stack">
+        <div><div class="lbl" data-i18n="compactLabel">Suggest /compact Threshold</div></div>
+        <div class="seg" id="compactSeg">
+          <button data-v="50" onclick="patchCfg({compactPct:50})">50%</button>
+          <button data-v="60" onclick="patchCfg({compactPct:60})">60%</button>
+          <button data-v="65" onclick="patchCfg({compactPct:65})">65%</button>
+          <button data-v="75" onclick="patchCfg({compactPct:75})">75%</button>
+          <input class="num-input" id="compactInput" type="number" min="20" max="95" onchange="if(this.value)patchCfg({compactPct:Number(this.value)})" />
+        </div>
+      </div>
+
+      <div class="row-stack">
+        <div><div class="lbl" data-i18n="newChatLabel">Suggest New Chat Threshold</div></div>
+        <div class="seg" id="newChatSeg">
+          <button data-v="75" onclick="patchCfg({newChatPct:75})">75%</button>
+          <button data-v="80" onclick="patchCfg({newChatPct:80})">80%</button>
+          <button data-v="85" onclick="patchCfg({newChatPct:85})">85%</button>
+          <button data-v="90" onclick="patchCfg({newChatPct:90})">90%</button>
+          <input class="num-input" id="newChatInput" type="number" min="30" max="99" onchange="if(this.value)patchCfg({newChatPct:Number(this.value)})" />
+        </div>
+      </div>
+
+      <div class="row-stack">
+        <div><div class="lbl" data-i18n="maxCompLabel">Max Compactions Before New Chat</div></div>
+        <div class="seg" id="maxCompSeg">
+          <button data-v="1" onclick="patchCfg({maxCompactions:1})">1x</button>
+          <button data-v="2" onclick="patchCfg({maxCompactions:2})">2x</button>
+          <button data-v="3" onclick="patchCfg({maxCompactions:3})">3x</button>
+          <button data-v="4" onclick="patchCfg({maxCompactions:4})">4x</button>
+        </div>
+      </div>
+    </div>
+  </details>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  var state = { data: null, filter: 'all', sort: 'recent', lang: null, inFlight: false };
+
+  var I18N = {
+    en: {
+      subtitle: 'Multi-session context window monitor',
+      kpiTotal: 'Sessions', kpiCompact: 'Suggest /compact', kpiNewChat: 'Start New Chat', kpiPeak: 'Peak Usage',
+      filterAll: 'All', filterAlerts: 'Needs Action', sortRecent: 'Recent', sortUsage: 'Usage',
+      searchPlaceholder: 'Filter by title or model...',
+      loading: 'Scanning local Antigravity sessions...',
+      emptyAll: 'No local Antigravity session transcripts found yet.',
+      emptyAlerts: 'All monitored sessions are within healthy context thresholds.',
+      policyTitle: 'Thresholds & Reminder Policy',
+      tEnabled: 'Enable Context Monitor', tEnabledSub: 'Track local session transcripts and trigger reminders',
+      tChatNotice: 'In-Chat Zero-Token Reminder', tChatNoticeSub: 'Show one-time inline Markdown tip in chat (0 tokens sent to model)',
+      tMaskTitles: 'Privacy Mode (Mask Session Titles)', tMaskTitlesSub: 'Hide user prompt snippets and show short session IDs instead',
+      tSubagents: 'Include Subagent Sessions', tSubagentsSub: 'Also display background subagent transcripts',
+      capLabel: 'Working Context Budget', capSub: 'Recommended cap for 1M models to prevent latency & attention drift', capNative: 'Native',
+      compactLabel: 'Suggest /compact Threshold', newChatLabel: 'Suggest New Chat Threshold', maxCompLabel: 'Max Compactions Before New Chat',
+      lvlOk: 'Healthy', lvlWatch: 'Rising', lvlCompact: 'Suggest /compact', lvlNewChat: 'Start New Chat',
+      btnOpen: 'Open Chat', btnCompact: 'Copy /compact', btnNewChat: 'New Chat', btnHandoff: 'Copy Handoff',
+      toastSaved: 'Settings saved', toastCompact: 'Copied /compact — paste & press Enter in chat',
+      toastNewChat: 'Created a fresh conversation', toastNewChatManual: 'Start a new conversation in Antigravity',
+      toastHandoff: 'Copied handoff summary prompt',
+      metaWindow: 'Window', metaCache: 'Cache', metaComp: 'Compacted', metaCalls: 'Calls', metaSpike: 'Peak jump',
+      refresh: 'Refresh', langToggle: '中文'
+    },
+    zh: {
+      subtitle: 'Antigravity 多会话上下文窗口监控',
+      kpiTotal: '监控会话', kpiCompact: '建议压缩', kpiNewChat: '建议新开', kpiPeak: '最高占用',
+      filterAll: '全部', filterAlerts: '需处理', sortRecent: '按最近', sortUsage: '按占用',
+      searchPlaceholder: '按标题或模型筛选...',
+      loading: '正在扫描本地 Antigravity 会话记录...',
+      emptyAll: '暂未检测到本地 Antigravity 会话记录。',
+      emptyAlerts: '当前所有会话上下文均处于健康区间。',
+      policyTitle: '阈值与提醒策略',
+      tEnabled: '启用上下文监控', tEnabledSub: '自动扫描本地会话并在跨阈值时提醒',
+      tChatNotice: '对话内零 Token 提醒条', tChatNoticeSub: '跨线时在对话内插入一次性 Markdown 提示（0 Token 消耗）',
+      tMaskTitles: '隐私模式（隐藏会话标题）', tMaskTitlesSub: '仅展示短会话 ID，隐藏用户输入摘要（适合录屏/分享）',
+      tSubagents: '显示子代理会话', tSubagentsSub: '一并统计后台子代理的上下文占用',
+      capLabel: '建议工作上下文上限', capSub: '针对 1M 大窗口模型的质量警戒上限（推荐 256K，避免延迟飙升与注意力稀释）', capNative: '模型原生',
+      compactLabel: '建议压缩线 (/compact)', newChatLabel: '建议开新对话线', maxCompLabel: '连续压缩上限（超过则建议新开）',
+      lvlOk: '健康', lvlWatch: '偏高', lvlCompact: '建议压缩', lvlNewChat: '建议新开',
+      btnOpen: '打开会话', btnCompact: '复制 /compact', btnNewChat: '开新对话', btnHandoff: '复制交接指令',
+      toastSaved: '配置已保存', toastCompact: '已复制 /compact，切到会话 Ctrl+V 回车即可压缩',
+      toastNewChat: '已创建新对话', toastNewChatManual: '请在 Antigravity 中点击新建对话',
+      toastHandoff: '已复制交接总结指令',
+      metaWindow: '原生窗口', metaCache: '缓存', metaComp: '压缩', metaCalls: '调用', metaSpike: '最大单步',
+      refresh: '刷新', langToggle: 'EN'
+    }
+  };
+
+  function getLang() {
+    if (state.lang) return state.lang;
+    return (state.data && state.data.effectiveLanguage === 'zh') ? 'zh' : 'en';
+  }
+  function L() { return I18N[getLang()] || I18N.en; }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  function fmtTok(n) {
+    var num = Number(n || 0);
+    if (!isFinite(num) || num <= 0) return '0';
+    if (num >= 1000000) return (num / 1000000).toFixed(num >= 10000000 ? 1 : 2).replace(/\.?0+$/, '') + 'M';
+    if (num >= 1000) return (num / 1000).toFixed(num >= 100000 ? 0 : 1).replace(/\.0$/, '') + 'K';
+    return String(Math.round(num));
+  }
+
+  function relTime(iso) {
+    var ts = Date.parse(iso || '');
+    if (!isFinite(ts) || ts <= 0) return '';
+    var sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    var isZh = getLang() === 'zh';
+    if (sec < 60) return isZh ? '刚刚' : 'just now';
+    var m = Math.floor(sec / 60);
+    if (m < 60) return isZh ? (m + ' 分钟前') : (m + 'm ago');
+    var h = Math.floor(m / 60);
+    if (h < 24) return isZh ? (h + ' 小时前') : (h + 'h ago');
+    return isZh ? (Math.floor(h / 24) + ' 天前') : (Math.floor(h / 24) + 'd ago');
+  }
+
+  function showToast(msg) {
+    var el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(function () { el.classList.remove('show'); }, 2200);
+  }
+
+  function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).catch(function () { fallbackCopy(text); });
+      }
+    } catch (_) {}
+    fallbackCopy(text);
+    return Promise.resolve();
+  }
+  function fallbackCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+    } catch (_) {}
+  }
+
+  function api(endpoint, body) {
+    var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) };
+    var p = (window.sidecar && typeof window.sidecar.fetch === 'function')
+      ? window.sidecar.fetch(endpoint, opts)
+      : fetch(endpoint, opts);
+    return p.then(function (r) {
+      if (!r || !r.ok) throw new Error('HTTP ' + (r ? r.status : 'ERR'));
+      return r.json();
+    });
+  }
+
+  function buildSparkline(history, limit, level) {
+    if (!Array.isArray(history) || history.length < 2) return '';
+    var w = 78, h = 22, pad = 2;
+    var maxVal = Math.max(limit || 1, 1);
+    history.forEach(function (pt) { if (pt.tokens > maxVal) maxVal = pt.tokens; });
+    var coords = history.map(function (pt, i) {
+      var x = pad + (i / (history.length - 1)) * (w - pad * 2);
+      var y = h - pad - Math.max(0, Math.min(1, pt.tokens / maxVal)) * (h - pad * 2);
+      return { x: x.toFixed(1), y: y.toFixed(1), compacted: !!pt.compacted };
+    });
+    var color = level === 'new_chat' ? '#EF4444' : (level === 'compact' ? '#F59E0B' : (level === 'watch' ? '#0EA5E9' : '#10B981'));
+    var pts = coords.map(function (c) { return c.x + ',' + c.y; }).join(' ');
+    var dots = coords.filter(function (c) { return c.compacted; }).map(function (c) {
+      return '<circle cx="' + c.x + '" cy="' + c.y + '" r="2.6" fill="#10B981" stroke="#fff" stroke-width="0.8"/>';
+    }).join('');
+    return '<svg class="sparkline" viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true">' +
+      '<polyline fill="none" stroke="' + color + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="' + pts + '"/>' +
+      dots + '</svg>';
+  }
+
+  function applyTexts() {
+    var dict = L();
+    document.getElementById('subtitle').textContent = dict.subtitle;
+    document.getElementById('refreshBtn').textContent = dict.refresh;
+    document.getElementById('langBtn').textContent = dict.langToggle;
+    document.getElementById('searchInput').placeholder = dict.searchPlaceholder;
+    document.querySelectorAll('[data-i18n]').forEach(function (el) {
+      var k = el.getAttribute('data-i18n');
+      if (dict[k]) el.textContent = dict[k];
+    });
+  }
+
+  function renderPolicy(cfg) {
+    if (!cfg) return;
+    document.getElementById('swEnabled').classList.toggle('on', cfg.enabled !== false);
+    document.getElementById('swChatNotice').classList.toggle('on', cfg.chatNotice !== false);
+    document.getElementById('swMaskTitles').classList.toggle('on', !!cfg.maskTitles);
+    document.getElementById('swSubagents').classList.toggle('on', !!cfg.includeSubagents);
+
+    document.querySelectorAll('#capSeg button').forEach(function (b) {
+      b.classList.toggle('active', Number(b.getAttribute('data-v')) === Number(cfg.budgetCap));
+    });
+    document.querySelectorAll('#compactSeg button').forEach(function (b) {
+      b.classList.toggle('active', Number(b.getAttribute('data-v')) === Number(cfg.compactPct));
+    });
+    var ci = document.getElementById('compactInput');
+    if (document.activeElement !== ci) ci.value = String(cfg.compactPct);
+
+    document.querySelectorAll('#newChatSeg button').forEach(function (b) {
+      b.classList.toggle('active', Number(b.getAttribute('data-v')) === Number(cfg.newChatPct));
+    });
+    var ni = document.getElementById('newChatInput');
+    if (document.activeElement !== ni) ni.value = String(cfg.newChatPct);
+
+    document.querySelectorAll('#maxCompSeg button').forEach(function (b) {
+      b.classList.toggle('active', Number(b.getAttribute('data-v')) === Number(cfg.maxCompactions));
+    });
+
+    var capLabel = cfg.budgetCap > 0 ? fmtTok(cfg.budgetCap) : L().capNative;
+    document.getElementById('policySummary').textContent = capLabel + ' · ' + cfg.compactPct + '% / ' + cfg.newChatPct + '% · ' + cfg.maxCompactions + 'x';
+  }
+
+  window.renderSessions = function () {
+    var data = state.data;
+    if (!data) return;
+    applyTexts();
+    var dict = L();
+    var isZh = getLang() === 'zh';
+    var sum = data.summary || {};
+    var cfg = data.config || {};
+    renderPolicy(cfg);
+
+    document.getElementById('kpiTotal').textContent = String(sum.totalSessions || 0);
+    var kc = document.getElementById('kpiCompact');
+    kc.textContent = String(sum.compactCount || 0);
+    kc.className = 'kpi-val' + (sum.compactCount > 0 ? ' warn' : '');
+    var kn = document.getElementById('kpiNewChat');
+    kn.textContent = String(sum.criticalCount || 0);
+    kn.className = 'kpi-val' + (sum.criticalCount > 0 ? ' crit' : '');
+    var kp = document.getElementById('kpiPeak');
+    var peak = Number(sum.highestPct || 0);
+    kp.textContent = peak + '%';
+    kp.className = 'kpi-val ' + (peak >= (cfg.newChatPct || 85) ? 'crit' : (peak >= (cfg.compactPct || 65) ? 'warn' : 'ok'));
+
+    var query = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+    var list = (data.sessions || []).filter(function (s) {
+      if (state.filter === 'alerts' && s.level !== 'compact' && s.level !== 'new_chat') return false;
+      if (query) {
+        var hay = (String(s.title || '') + ' ' + String(s.model || '') + ' ' + String(s.conversationId || '')).toLowerCase();
+        if (hay.indexOf(query) === -1) return false;
+      }
+      return true;
+    });
+
+    var container = document.getElementById('sessionList');
+    if (list.length === 0) {
+      container.innerHTML = '<div class="empty">' + escapeHtml(state.filter === 'alerts' ? dict.emptyAlerts : dict.emptyAll) + '</div>';
+      return;
+    }
+
+    container.innerHTML = '';
+    var cTick = Math.max(5, Math.min(95, Number(cfg.compactPct || 65)));
+    var nTick = Math.max(10, Math.min(98, Number(cfg.newChatPct || 85)));
+
+    list.forEach(function (s) {
+      var lvl = s.level || 'ok';
+      var pillText = lvl === 'new_chat' ? dict.lvlNewChat : (lvl === 'compact' ? dict.lvlCompact : (lvl === 'watch' ? dict.lvlWatch : dict.lvlOk));
+      var pctW = Math.max(0, Math.min(100, Number(s.contextPct || 0)));
+      var reason = isZh ? (s.reasonZh || s.adviceZh || '') : (s.reasonEn || s.adviceEn || '');
+      var spark = buildSparkline(s.history, s.contextLimit, lvl);
+
+      var card = document.createElement('div');
+      card.className = 'session-card level-' + lvl;
+      card.innerHTML =
+        '<div class="s-head">' +
+          '<div class="s-title-wrap">' +
+            '<span class="s-dot ' + escapeHtml(s.state || '') + '"></span>' +
+            '<span class="s-title" title="' + escapeHtml(s.title || s.conversationId) + '">' + escapeHtml(s.title || s.conversationId) + '</span>' +
+          '</div>' +
+          '<span class="pill ' + escapeHtml(lvl) + '">' + escapeHtml(pillText) + ' · ' + Number(s.contextPct || 0) + '%</span>' +
+        '</div>' +
+        '<div class="bar-row">' +
+          '<div class="bar-wrap">' +
+            '<div class="bar-fill ' + escapeHtml(lvl) + '" style="width:' + pctW + '%"></div>' +
+            '<div class="bar-tick compact" style="left:' + cTick + '%"></div>' +
+            '<div class="bar-tick new_chat" style="left:' + nTick + '%"></div>' +
+          '</div>' +
+          spark +
+        '</div>' +
+        '<div class="meta-row">' +
+          '<span><strong>' + escapeHtml(fmtTok(s.contextTokens)) + '</strong> / ' + escapeHtml(fmtTok(s.contextLimit)) + '</span>' +
+          (s.isCapped ? ('<span class="tag">' + escapeHtml(dict.metaWindow) + ' ' + escapeHtml(fmtTok(s.modelWindow)) + ' (' + Number(s.nativePct || 0) + '%)</span>') : '') +
+          (s.model ? ('<span class="tag">' + escapeHtml(s.model) + '</span>') : '') +
+          '<span class="tag">' + escapeHtml(dict.metaCache) + ' ' + Number(s.cacheHitRatio || 0) + '%</span>' +
+          '<span class="tag">' + escapeHtml(dict.metaComp) + ' ' + Number(s.compactionCount || 0) + 'x</span>' +
+          '<span class="tag">' + escapeHtml(dict.metaCalls) + ' ' + Number(s.modelCalls || 0) + '</span>' +
+          (s.maxSpikeTokens > 0 ? ('<span class="tag">' + escapeHtml(dict.metaSpike) + ' +' + escapeHtml(fmtTok(s.maxSpikeTokens)) + '</span>') : '') +
+          '<span style="margin-left:auto">' + escapeHtml(relTime(s.updatedAt)) + '</span>' +
+        '</div>' +
+        (reason ? ('<div class="reason">' + escapeHtml(reason) + '</div>') : '');
+
+      var actRow = document.createElement('div');
+      actRow.className = 'actions';
+
+      if (window.sidecar && window.sidecar.ui && typeof window.sidecar.ui.toggleConversation === 'function') {
+        var bOpen = document.createElement('button');
+        bOpen.textContent = dict.btnOpen;
+        bOpen.onclick = function () { window.sidecar.ui.toggleConversation(s.conversationId); };
+        actRow.appendChild(bOpen);
+      }
+
+      var bComp = document.createElement('button');
+      bComp.textContent = dict.btnCompact;
+      if (lvl === 'compact') bComp.className = 'btn-compact';
+      bComp.onclick = function () {
+        copyText('/compact');
+        if (window.sidecar && window.sidecar.ui && typeof window.sidecar.ui.toggleConversation === 'function') {
+          window.sidecar.ui.toggleConversation(s.conversationId);
+        }
+        showToast(dict.toastCompact);
+      };
+      actRow.appendChild(bComp);
+
+      var bNew = document.createElement('button');
+      bNew.textContent = dict.btnNewChat;
+      if (lvl === 'new_chat') bNew.className = 'btn-newchat';
+      bNew.onclick = function () {
+        api('/api/action', { action: 'new_chat' }).then(function (r) {
+          showToast(r && r.mode === 'created' ? dict.toastNewChat : dict.toastNewChatManual);
+        }).catch(function () { showToast(dict.toastNewChatManual); });
+      };
+      actRow.appendChild(bNew);
+
+      var bHand = document.createElement('button');
+      bHand.textContent = dict.btnHandoff;
+      bHand.onclick = function () {
+        copyText(isZh ? s.handoffPromptZh : s.handoffPromptEn).then(function () { showToast(dict.toastHandoff); });
+      };
+      actRow.appendChild(bHand);
+
+      card.appendChild(actRow);
+      container.appendChild(card);
+    });
+  };
+
+  window.setFilter = function (f) {
+    state.filter = f;
+    document.querySelectorAll('#filterSeg button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-f') === f); });
+    window.renderSessions();
+  };
+
+  window.setSort = function (s) {
+    state.sort = s;
+    document.querySelectorAll('#sortSeg button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-s') === s); });
+    window.refresh(true);
+  };
+
+  window.toggleLang = function () {
+    state.lang = getLang() === 'zh' ? 'en' : 'zh';
+    window.patchCfg({ language: state.lang });
+  };
+
+  window.toggleTheme = function () {
+    var root = document.documentElement;
+    var cur = root.getAttribute('data-theme');
+    var next = cur === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    try { localStorage.setItem('cg_theme', next); } catch (_) {}
+  };
+
+  window.toggleCfg = function (key) {
+    var cur = state.data && state.data.config ? state.data.config[key] : true;
+    var patch = {};
+    patch[key] = !cur;
+    window.patchCfg(patch);
+  };
+
+  window.patchCfg = function (patch) {
+    api('/api/config', patch).then(function (res) {
+      if (res && res.data) {
+        state.data = res.data;
+        window.renderSessions();
+      }
+      showToast(L().toastSaved);
+    }).catch(function () {});
+  };
+
+  window.refresh = function (force) {
+    if (state.inFlight && !force) return;
+    state.inFlight = true;
+    api('/api/sessions', { sortBy: state.sort, maxSessions: 40 }).then(function (res) {
+      if (res && res.ok) {
+        state.data = res;
+        window.renderSessions();
+      }
+    }).catch(function () {}).finally(function () { state.inFlight = false; });
+  };
+
+  try {
+    var savedTheme = localStorage.getItem('cg_theme');
+    if (savedTheme) document.documentElement.setAttribute('data-theme', savedTheme);
+  } catch (_) {}
+
+  window.refresh(true);
+  setInterval(function () { window.refresh(false); }, 3500);
+})();
+</script>
+</body>
+</html>

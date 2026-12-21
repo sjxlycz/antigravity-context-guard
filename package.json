@@ -1,0 +1,28 @@
+{
+  "name": "antigravity-context-guard",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency multi-session context window monitor and /compact vs. new-chat advisor for Google Antigravity.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "dashboard": "node sidecars/dashboard/server.mjs --standalone",
+    "check": "node --check src/context-monitor.mjs && node --check src/hook-handler.mjs && node --check src/mcp-server.mjs && node --check sidecars/dashboard/server.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sjxlycz/antigravity-context-guard.git"
+  },
+  "keywords": [
+    "antigravity",
+    "google-antigravity",
+    "antigravity-plugin",
+    "context-window",
+    "token-monitor",
+    "mcp",
+    "compact"
+  ]
+}
