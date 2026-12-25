@@ -8,7 +8,7 @@
     "node": ">=18.0.0"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test",
     "dashboard": "node sidecars/dashboard/server.mjs --standalone",
     "check": "node --check src/context-monitor.mjs && node --check src/hook-handler.mjs && node --check src/mcp-server.mjs && node --check sidecars/dashboard/server.mjs"
   },
